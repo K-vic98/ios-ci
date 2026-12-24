@@ -11,17 +11,23 @@ sys.path.insert(0, str(ROOT / "checks"))
 from profiles import load, overlay
 
 
-def plan(cfg, event, ref=""):
-    extended = event in ("schedule", "workflow_dispatch") or (
-        event == "push" and ref.startswith("refs/heads/release/")
+def plan(cfg, event, ref="", base="", head=""):
+    release = ("release/", "hotfix/")
+    extended = (
+        event in ("schedule", "workflow_dispatch")
+        or (event == "push" and ref.startswith(tuple("refs/heads/" + name for name in release)))
+        or (event == "pull_request" and (base == "main" or base.startswith(release) or head.startswith(release)))
     )
     rows = []
     for name in cfg["suites"]:
-        if name == "extended" and not extended:
+        if name == "mutation" or (name == "extended" and not extended):
             continue
         minimum = name == "minimum"
+        # Every profile has a package suite. Mutation gets its own clean tree on that machine.
+        mutation = name == "package" and "mutation" in cfg["suites"]
+        timeout = 75 if name == "extended" else (90 if mutation else 45)
         rows.append(dict(suite=name, runner="macos-15" if minimum else "xcode-27",
-                         xcode="16.0" if minimum else cfg["xcode"], timeout=75 if name == "extended" else 45))
+                         xcode="16.0" if minimum else cfg["xcode"], timeout=timeout, mutation=mutation))
     return {"include": rows}
 
 
@@ -52,6 +58,7 @@ def run(cfg, suite):
 if __name__ == "__main__":
     project = load(os.environ["GITHUB_REPOSITORY"].split("/")[1])
     if sys.argv[1] == "plan":
-        print(json.dumps(plan(project, os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"])))
+        print(json.dumps(plan(project, os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"],
+                              os.getenv("GITHUB_BASE_REF", ""), os.getenv("GITHUB_HEAD_REF", ""))))
     else:
         run(project, sys.argv[1])

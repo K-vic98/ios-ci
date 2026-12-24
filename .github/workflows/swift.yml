@@ -4,7 +4,7 @@ on:
 permissions:
   contents: read
 env:
-  CHECKS_SHA: 6cc7bbe35bd90f8038a5e22313632ae59c03578a
+  CHECKS_SHA: 9bc95ae324f072ad3209eb772ff6ff1d31a28c5c
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -42,19 +42,48 @@ jobs:
         with:
           path: sdk
           persist-credentials: false
+      - name: Verify revision and prepare isolated mutation sources
+        id: prepare
+        env:
+          MUTATION: ${{ matrix.mutation }}
+        run: |
+          test "$(git -C automation rev-parse HEAD)" = "$CHECKS_SHA"
+          test "$(git -C sdk rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$MUTATION" == true ]]; then
+            git -C sdk worktree add --detach ../mutation-sdk "$GITHUB_SHA"
+          fi
       - name: Install pinned tools
         if: matrix.suite != 'minimum'
         run: |
-          test "$(git -C automation rev-parse HEAD)" = "$CHECKS_SHA"
-          if [[ "$SUITE" == mutation ]]; then
-            bash automation/checks/install-tools.sh mutation
-          else
-            bash automation/checks/install-tools.sh checks
-          fi
+          bash automation/checks/install-tools.sh checks
           if [[ "$SUITE" == extended ]]; then bash automation/checks/install-tools.sh swift; fi
       - name: Run checks
         working-directory: sdk
         run: python3 ../automation/checks/hosted_run.py "$SUITE"
+      - name: Install mutation tools
+        id: mutation_tools
+        if: ${{ !cancelled() && matrix.mutation && steps.prepare.outcome == 'success' }}
+        run: bash automation/checks/install-tools.sh mutation
+      - name: Run mutation tests
+        if: ${{ !cancelled() && matrix.mutation && steps.mutation_tools.outcome == 'success' }}
+        working-directory: mutation-sdk
+        run: python3 ../automation/checks/hosted_run.py mutation
+      - name: Upload mutation reports
+        if: always() && matrix.mutation && hashFiles('mutation-sdk/reports/run.json') != ''
+        id: mutants
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mutation-${{ github.run_attempt }}
+          path: mutation-sdk/reports
+          retention-days: 7
+          if-no-files-found: error
+      - name: Mutation summary
+        if: always() && matrix.mutation && hashFiles('mutation-sdk/reports/run.json') != ''
+        env:
+          URL: ${{ steps.mutants.outputs.artifact-url }}
+        run: |
+          python3 automation/reports/summary.py mutation-sdk/reports >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$URL" ]]; then echo "[Mutation reports]($URL)" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Pack documentation
         if: always() && hashFiles('sdk/reports/run.json') != ''
         run: python3 automation/checks/archive.py sdk/reports
@@ -86,3 +115,16 @@ jobs:
           report_paths: sdk/reports/*/junit*.xml
           annotate_only: true
           job_summary: false
+  gate:
+    name: gate
+    needs: [plan, checks]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every selected suite
+        env:
+          PLAN: ${{ needs.plan.result }}
+          CHECKS: ${{ needs.checks.result }}
+        run: |
+          test "$PLAN" = success
+          test "$CHECKS" = success
