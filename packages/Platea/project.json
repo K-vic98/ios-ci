@@ -32,5 +32,23 @@
   "hosted_destinations": {
     "ios": "platform=iOS Simulator,name=iPhone 17,OS=27.2",
     "tvos": "platform=tvOS Simulator,name=Apple TV 4K (4th generation) (at 1080p),OS=27.2"
-  }
+  },
+  "prose_files": [
+    "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SUPPORT.md",
+    "CODE_OF_CONDUCT.md",
+    "SECURITY.md",
+    "Documentation/Collections.md",
+    "Documentation/ExistingStore.md",
+    "Documentation/Layouts.md",
+    "Documentation/Loading.md",
+    "Documentation/Paging.md",
+    "Documentation/Platforms.md",
+    "Documentation/Repetition.md",
+    "Documentation/SwiftUI.md",
+    "Examples/Marketplace/README.md",
+    "Examples/Marketplace/Testing.md"
+  ]
 }
