@@ -1,0 +1,88 @@
+name: Apple checks
+on:
+  workflow_call:
+permissions:
+  contents: read
+env:
+  CHECKS_SHA: b99fe0cd7957b36af2b8ecfcf7711ba11aca8cdd
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: K-vic98/ios-ci
+          ref: ${{ env.CHECKS_SHA }}
+          persist-credentials: false
+      - id: select
+        run: |
+          matrix=$(python3 checks/hosted_run.py plan)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+  checks:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.suite }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      SUITE: ${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: K-vic98/ios-ci
+          ref: ${{ env.CHECKS_SHA }}
+          path: automation
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: sdk
+          persist-credentials: false
+      - name: Install pinned tools
+        if: matrix.suite != 'minimum'
+        run: |
+          test "$(git -C automation rev-parse HEAD)" = "$CHECKS_SHA"
+          if [[ "$SUITE" == mutation ]]; then
+            bash automation/checks/install-tools.sh mutation
+          else
+            bash automation/checks/install-tools.sh checks
+          fi
+          if [[ "$SUITE" == extended ]]; then bash automation/checks/install-tools.sh swift; fi
+      - name: Run checks
+        working-directory: sdk
+        run: python3 ../automation/checks/hosted_run.py "$SUITE"
+      - name: Pack documentation
+        if: always() && hashFiles('sdk/reports/run.json') != ''
+        run: python3 automation/checks/archive.py sdk/reports
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: artifact
+        if: always()
+        with:
+          name: ${{ matrix.suite }}-${{ github.run_attempt }}
+          path: |
+            sdk/reports
+            !sdk/reports/**/*.doccarchive/**
+            !sdk/reports/**/*.xcresult/**
+          retention-days: 7
+      - name: Test summary
+        if: always() && hashFiles('sdk/reports/run.json') != ''
+        env:
+          URL: ${{ steps.artifact.outputs.artifact-url }}
+        run: |
+          cd sdk
+          if [[ -f ci/summary.py && ( "$SUITE" == package || "$SUITE" == extended ) ]]; then
+            python3 ci/summary.py "$SUITE" "$URL" >> "$GITHUB_STEP_SUMMARY"
+          else
+            python3 ../automation/reports/summary.py reports >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: SwiftPM annotations
+        if: always() && hashFiles('sdk/reports/*/junit*.xml') != ''
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce
+        with:
+          report_paths: sdk/reports/*/junit*.xml
+          annotate_only: true
+          job_summary: false
