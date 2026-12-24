@@ -1,0 +1,20 @@
+name: Post test report
+description: Update one test report on a pull request from this repository
+inputs:
+  outputs:
+    description: JSON-encoded outputs of the Swift verification workflow
+    required: true
+  result:
+    description: Verification job result
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Publish test counts
+      shell: bash
+      env:
+        REPORT_PATH: ${{ github.action_path }}
+        TEST_OUTPUTS: ${{ inputs.outputs }}
+        VERIFY_RESULT: ${{ inputs.result }}
+        GH_TOKEN: ${{ github.token }}
+      run: python3 -I "$REPORT_PATH/pr.py" publish
