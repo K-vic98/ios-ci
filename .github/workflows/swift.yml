@@ -1,10 +1,17 @@
 name: Apple checks
 on:
   workflow_call:
+    outputs:
+      package:
+        description: Package test counts and artifact ID
+        value: ${{ jobs.checks.outputs.package }}
+      extended:
+        description: Extended test counts and artifact ID
+        value: ${{ jobs.checks.outputs.extended }}
 permissions:
   contents: read
 env:
-  CHECKS_SHA: 9bc95ae324f072ad3209eb772ff6ff1d31a28c5c
+  CHECKS_SHA: 90e3232ad7ae42b9be9dcf3a9167773350450417
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -22,6 +29,9 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   checks:
     needs: plan
+    outputs:
+      package: ${{ steps.metrics.outputs.package }}
+      extended: ${{ steps.metrics.outputs.extended }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -97,6 +107,12 @@ jobs:
             !sdk/reports/**/*.doccarchive/**
             !sdk/reports/**/*.xcresult/**
           retention-days: 7
+      - name: Collect test counts
+        id: metrics
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (matrix.suite == 'package' || matrix.suite == 'extended') }}
+        env:
+          ARTIFACT_ID: ${{ steps.artifact.outputs.artifact-id }}
+        run: python3 -I automation/reports/pr.py collect
       - name: Test summary
         if: always() && hashFiles('sdk/reports/run.json') != ''
         env:
