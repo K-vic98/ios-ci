@@ -41,6 +41,13 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(text.count("Report unavailable"), 6)
         self.assertIn("CI failed", text)
 
+    def test_prose_only_replaces_the_table_instead_of_showing_missing_results(self):
+        text = pr.render(self.cfg, self.pull, 123, {"docs_only": "true"}, "success")
+        self.assertIn(pr.MARKER, text)
+        self.assertIn("No Swift tests scheduled", text)
+        self.assertNotIn("Report unavailable", text)
+        self.assertIn("Report unavailable", pr.render(self.cfg, self.pull, 123, {"docs_only": "false"}, "failure"))
+
     def test_generic_swiftpm(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)

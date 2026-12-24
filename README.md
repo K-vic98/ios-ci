@@ -35,3 +35,11 @@ To update one bot comment on same-repository pull requests, add this job alongsi
 ```
 
 The read-only jobs export counts and an artifact ID per suite. The publisher runs on a fresh Linux host, uses the pinned profile for labels, and builds links from the current run. It checks the live base and head before writing. Forks and Dependabot keep the Actions summary. The required check remains `verify / gate`.
+
+## Documentation checks
+
+A profile can opt in with `prose_files`, a list of exact Markdown paths. The Linux plan compares the checked-out merge commit with its first parent and verifies both parent IDs against the pull request. Only edits to existing, non-executable files in the list can skip the Apple jobs. The pull request must come from a `feature/` or `bugfix/` branch into `develop`.
+
+The plan checks whitespace and local file links against the Git tree. It never requests external links. A broken local path or an empty document fails the gate. Changes to fenced code or indented examples, file moves, unknown paths and uncertain comparisons keep the usual Apple jobs. Releases, hotfixes, pushes to main, scheduled runs and manual runs keep their existing suites.
+
+Keep `verify / gate` required. A skipped Apple matrix is accepted only when the documentation plan explicitly selected it and passed.

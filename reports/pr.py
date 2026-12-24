@@ -68,6 +68,9 @@ def collect(cfg, job, folder, artifact):
 def render(cfg, pr, run, outputs, result):
     url = f"https://github.com/{cfg['repository']}/actions/runs/{int(run)}"
     status = {"success": "passed ✅", "failure": "failed ❌"}.get(result, "incomplete")
+    if outputs.get("docs_only") == "true":
+        return (f"{MARKER}\n### Documentation checks for `{pr['head']['sha'][:7]}`\n\n"
+                f"[Whitespace and local links]({url}) — CI {status}. No Swift tests scheduled.")
     lines = [MARKER, f"### Test report · `{pr['head']['sha'][:7]}`", "",
              "| Suite | Tests | Passed ✅ | Skipped | Failed | Time | Report |",
              "| :--- | ---: | ---: | ---: | ---: | ---: | :--- |"]
