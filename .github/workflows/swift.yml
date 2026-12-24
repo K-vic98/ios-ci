@@ -2,6 +2,9 @@ name: Apple checks
 on:
   workflow_call:
     outputs:
+      docs_only:
+        description: Only documentation checks were selected
+        value: ${{ jobs.plan.outputs.docs_only }}
       package:
         description: Package test counts and artifact ID
         value: ${{ jobs.checks.outputs.package }}
@@ -11,24 +14,37 @@ on:
 permissions:
   contents: read
 env:
-  CHECKS_SHA: 90e3232ad7ae42b9be9dcf3a9167773350450417
+  CHECKS_SHA: fcc78b7aeb64de46fe94e8c6417826a43496267a
 jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
+      docs_only: ${{ steps.docs.outputs.docs_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: K-vic98/ios-ci
           ref: ${{ env.CHECKS_SHA }}
+          path: automation
           persist-credentials: false
+      - name: Fetch the PR merge and both parents
+        if: github.event_name == 'pull_request' && github.base_ref == 'develop' && (startsWith(github.head_ref, 'feature/') || startsWith(github.head_ref, 'bugfix/'))
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: sdk
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check documentation and select the verification scope
+        id: docs
+        run: python3 automation/checks/documentation.py
       - id: select
         run: |
-          matrix=$(python3 checks/hosted_run.py plan)
+          matrix=$(python3 automation/checks/hosted_run.py plan)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   checks:
     needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     outputs:
       package: ${{ steps.metrics.outputs.package }}
       extended: ${{ steps.metrics.outputs.extended }}
@@ -141,6 +157,12 @@ jobs:
         env:
           PLAN: ${{ needs.plan.result }}
           CHECKS: ${{ needs.checks.result }}
+          DOCS_ONLY: ${{ needs.plan.outputs.docs_only }}
         run: |
           test "$PLAN" = success
-          test "$CHECKS" = success
+          if [[ "$DOCS_ONLY" == true ]]; then
+            test "$CHECKS" = skipped
+          else
+            test "$DOCS_ONLY" = false
+            test "$CHECKS" = success
+          fi
