@@ -17,8 +17,27 @@ Use the final gate job as the required check in the caller. It requires a succes
 To update one bot comment on same-repository pull requests, add this job alongside `verify`. Replace `PIN` with the same full ios-ci commit as the reusable workflow. Leave `verify` with `contents: read`.
 
 ```yaml
-  report:
+  recover:
     needs: verify
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]' &&
+          needs.verify.outputs.docs_only != 'true' &&
+          (needs.verify.result != 'success' || github.run_attempt > 1) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      reports: ${{ steps.collect.outputs.reports }}
+    steps:
+      - id: collect
+        uses: K-vic98/ios-ci/reports/recover@PIN
+        with:
+          outputs: ${{ toJSON(needs.verify.outputs) }}
+  report:
+    needs: [verify, recover]
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
@@ -30,11 +49,11 @@ To update one bot comment on same-repository pull requests, add this job alongsi
     steps:
       - uses: K-vic98/ios-ci/reports@PIN
         with:
-          outputs: ${{ toJSON(needs.verify.outputs) }}
+          outputs: ${{ needs.recover.outputs.reports || toJSON(needs.verify.outputs) }}
           result: ${{ needs.verify.result }}
 ```
 
-The read-only jobs export counts and an artifact ID per suite. The publisher runs on a fresh Linux host, uses the pinned profile for labels, and builds links from the current run. It checks the live base and head before writing. Forks and Dependabot keep the Actions summary. The required check remains `verify / gate`.
+The read-only jobs export counts and an artifact ID per suite. On incomplete runs and retries, a separate read-only job can recover missing counts from this run’s artifacts. It checks the attempt, source revisions and suite, and reads only the expected report files. The publisher runs on a fresh Linux host, uses the pinned profile for labels, and builds links from the current run. It checks the live base and head before writing. Forks and Dependabot keep the Actions summary. The required check remains `verify / gate`.
 
 ## Documentation checks
 

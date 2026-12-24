@@ -1,0 +1,57 @@
+import io
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from reports.recover import recover
+from reports import pr
+
+
+class RecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = pr.load("Platea")
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("run.json", json.dumps(dict(repository=self.cfg["repository"],
+                                                         suite="extended", sha="merge")))
+            archive.writestr("swift/junit.xml", '<testsuite><testcase time="1"/></testsuite>')
+            archive.writestr("test-accessibility/Marketplace.json", json.dumps(dict(
+                totalTestCount=10, passedTests=9, skippedTests=0, failedTests=1, startTime=3, finishTime=5)))
+            archive.writestr("test-accessibility/BeansSwiftUI.started", "")
+            archive.writestr("swift/junit/../../invalid.xml", "<testcase/>")
+        self.archive = buffer.getvalue()
+        self.jobs = {"jobs": [dict(name="verify / package", conclusion="cancelled", runner_name="", run_attempt=2),
+                             dict(name="verify / extended", conclusion="failure", runner_name="host", run_attempt=1)]}
+        self.artifact = dict(name="extended-1", id=456, workflow_run={"id": 123, "head_sha": "head"},
+                             expired=False, size_in_bytes=len(self.archive))
+
+    def test_partial_matrix_and_earlier_attempt(self):
+        with patch.object(pr, "api", side_effect=[self.jobs, {"artifacts": [self.artifact]}]), \
+                patch("subprocess.check_output", return_value=self.archive):
+            result = recover.restore(self.cfg, {}, 123, 2, "merge", "head")
+        self.assertIn("No runner assigned", result["package"])
+        report = json.loads(result["extended"])
+        self.assertEqual(report["artifact"], 456)
+        self.assertEqual(report["rows"][0], [1, 1, 0, 0, 1])
+        self.assertEqual(report["rows"][3], [10, 9, 0, 1, 2])
+        self.assertEqual(report["rows"][4:], ["No Xcode summary", "Step not started"])
+
+    def test_reject_wrong_merge_or_large_entry(self):
+        with self.assertRaises(ValueError):
+            recover.read_counts(self.cfg, "extended", "different", 123, self.archive)
+        with patch.object(recover, "MAX_FILE", 8), self.assertRaises(ValueError):
+            recover.read_counts(self.cfg, "extended", "merge", 123, self.archive)
+
+    def test_wrong_attempt_run_head_expiry_and_size_are_ignored(self):
+        for attrs in ({"name": "extended-2"}, {"workflow_run": {"id": 999, "head_sha": "head"}},
+                      {"workflow_run": {"id": 123, "head_sha": "old"}}, {"expired": True},
+                      {"size_in_bytes": recover.MAX_ZIP + 1}):
+            artifacts = {"artifacts": [dict(self.artifact, **attrs)]}
+            with patch.object(pr, "api", side_effect=[self.jobs, artifacts]), patch("subprocess.check_output") as get:
+                result = recover.restore(self.cfg, {}, 123, 2, "merge", "head")
+                self.assertNotIn("extended", result)
+                get.assert_not_called()
