@@ -1,0 +1,21 @@
+name: Recover test reports
+description: Recover missing test counts using only read access to this workflow run
+inputs:
+  outputs:
+    description: JSON-encoded outputs of the Swift verification workflow
+    required: true
+outputs:
+  reports:
+    description: Verification outputs with missing test counts restored
+    value: ${{ steps.collect.outputs.reports }}
+runs:
+  using: composite
+  steps:
+    - name: Read test reports
+      id: collect
+      shell: bash
+      env:
+        REPORT_PATH: ${{ github.action_path }}
+        TEST_OUTPUTS: ${{ inputs.outputs }}
+        GH_TOKEN: ${{ github.token }}
+      run: python3 -I "$REPORT_PATH/recover.py"

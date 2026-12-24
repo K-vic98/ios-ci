@@ -15,7 +15,7 @@ from profiles import load
 
 MARKER = "<!-- ios-ci:test-report -->"
 BOT = "github-actions[bot]"
-MISSING = {"Step not started", "Scheme not started", "No JUnit file", "No Xcode summary",
+MISSING = {"No runner assigned", "Step not started", "Scheme not started", "No JUnit file", "No Xcode summary",
            "No tests", "No tests started", "Invalid report", "Report unavailable"}
 
 
