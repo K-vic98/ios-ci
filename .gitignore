@@ -1,0 +1,11 @@
+.DS_Store
+.env*
+__pycache__/
+*.pyc
+*.log
+*.diff
+*.xcresult
+.build/
+.runner*
+.credentials*
+_work/

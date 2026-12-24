@@ -1,0 +1,36 @@
+{
+  "repository": "K-vic98/Platea",
+  "type": "swift-package",
+  "suites": {
+    "package": [
+      "lint",
+      "test-xcode",
+      "api",
+      "docs",
+      "test-ios"
+    ],
+    "mutation": [
+      "mutation"
+    ],
+    "extended": [
+      "test-swift",
+      "build-catalyst",
+      "build-visionos",
+      "isolation",
+      "isolation-ios",
+      "test-accessibility",
+      "test-tvos"
+    ],
+    "minimum": [
+      "minimum"
+    ]
+  },
+  "destinations": {
+    "ios": "platform=iOS Simulator,name=iPhone 17,OS=27.3",
+    "tvos": "platform=tvOS Simulator,name=Apple TV 4K (4th generation) (at 1080p),OS=27.3"
+  },
+  "hosted_destinations": {
+    "ios": "platform=iOS Simulator,name=iPhone 17,OS=27.2",
+    "tvos": "platform=tvOS Simulator,name=Apple TV 4K (4th generation) (at 1080p),OS=27.2"
+  }
+}
