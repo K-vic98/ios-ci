@@ -11,10 +11,13 @@ sys.path.insert(0, str(ROOT / "checks"))
 from profiles import load, overlay
 
 
-def plan(cfg, event):
+def plan(cfg, event, ref=""):
+    extended = event in ("schedule", "workflow_dispatch") or (
+        event == "push" and ref.startswith("refs/heads/release/")
+    )
     rows = []
     for name in cfg["suites"]:
-        if name == "extended" and event not in ("schedule", "workflow_dispatch"):
+        if name == "extended" and not extended:
             continue
         minimum = name == "minimum"
         rows.append(dict(suite=name, runner="macos-15" if minimum else "xcode-27",
@@ -49,6 +52,6 @@ def run(cfg, suite):
 if __name__ == "__main__":
     project = load(os.environ["GITHUB_REPOSITORY"].split("/")[1])
     if sys.argv[1] == "plan":
-        print(json.dumps(plan(project, os.environ["GITHUB_EVENT_NAME"])))
+        print(json.dumps(plan(project, os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"])))
     else:
         run(project, sys.argv[1])
