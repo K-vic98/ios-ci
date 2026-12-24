@@ -90,7 +90,11 @@ case "${1:-}" in
         "$compiler" --version | grep -E 'Swift version 6\.0([. ]|$)'
         "$compiler" test --scratch-path .build/minimum --disable-xctest "${swift_flags[@]}"
         "$compiler" run --scratch-path .build/minimum "${swift_flags[@]}" GridExample
-        for platform in ios tvos; do bash ci/check.sh "build-$platform"; done
+        bash ci/check.sh build-ios
+        # The hosted Xcode 16 image contains the tvOS device SDK but lacks
+        # the simulator component required by xcodebuild destination lookup.
+        "$compiler" build --scratch-path .build/minimum-tv --configuration release \
+            --sdk "$(xcrun --sdk appletvos --show-sdk-path)" --triple arm64-apple-tvos16.0 "${swift_flags[@]}"
         ;;
     test-hosted)
         xcodebuild -version
