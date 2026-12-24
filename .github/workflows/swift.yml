@@ -4,7 +4,7 @@ on:
 permissions:
   contents: read
 env:
-  CHECKS_SHA: b99fe0cd7957b36af2b8ecfcf7711ba11aca8cdd
+  CHECKS_SHA: 4dfc07775234a4a9ab45145b0adaaa13d05beb9c
 jobs:
   plan:
     runs-on: ubuntu-latest
