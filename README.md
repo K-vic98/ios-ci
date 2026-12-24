@@ -11,3 +11,27 @@ Pull requests into main and pull requests involving release/ or hotfix/ branches
 Profiles can define both package and mutation checks. They share a Mac and run sequentially in separate worktrees at the same commit. Mutation runs even if package tests fail. Each suite keeps its own log, summary and artifact for seven days. DocC archives are compressed to preserve Swift method names. The minimum toolchain and extended checks each use their own Mac.
 
 Use the final gate job as the required check in the caller. It requires a successful plan and every selected matrix job. Verify its name on an actual pull request before enabling branch protection.
+
+## Pull request test reports
+
+To update one bot comment on same-repository pull requests, add this job alongside `verify`. Replace `PIN` with the same full ios-ci commit as the reusable workflow. Leave `verify` with `contents: read`.
+
+```yaml
+  report:
+    needs: verify
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: K-vic98/ios-ci/reports@PIN
+        with:
+          outputs: ${{ toJSON(needs.verify.outputs) }}
+          result: ${{ needs.verify.result }}
+```
+
+The read-only jobs export counts and an artifact ID per suite. The publisher runs on a fresh Linux host, uses the pinned profile for labels, and builds links from the current run. It checks the live base and head before writing. Forks and Dependabot keep the Actions summary. The required check remains `verify / gate`.
