@@ -11,6 +11,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from reports import pr
+import owner
 
 MAX_ZIP = 64 * 1024 * 1024
 MAX_FILE = 4 * 1024 * 1024
@@ -45,11 +46,57 @@ def read_counts(cfg, suite, merge, artifact_id, archive):
         return pr.collect(cfg, suite, root, artifact_id)
 
 
+def restore_mac(cfg, jobs, outputs, run, attempt, merge):
+    # A cancelled matrix member can erase all reusable workflow outputs. When only
+    # minimum is retried GitHub also relabels reused jobs with the latest attempt.
+    # Match the receipt to the original reservation step's actual time interval.
+    if cfg["repository"] != owner.REPO or outputs.get("package"):
+        return
+    mac = next((job for job in jobs if job["name"] == "verify / Mac mini"), {})
+    if mac.get("conclusion") not in ("success", "failure"):
+        return
+    for job in jobs:
+        if job["name"] != "verify / plan":
+            continue
+        for step in job.get("steps", []):
+            found = re.fullmatch(r"Reserve Mac PR ([1-9][0-9]*) ([a-f0-9]{40}) ([a-f0-9]{40})", step["name"])
+            if not found or found[2] != merge or step["conclusion"] != "success":
+                continue
+            path = f"repos/{owner.REPO}/commits/{merge}/comments?per_page=100"
+            for item in pr.api(path):
+                if not step["started_at"] <= item["created_at"] <= step["completed_at"]:
+                    continue
+                if (item.get("user") or {}).get("id") != owner.OWNER:
+                    continue
+                try:
+                    number = int(item["body"].split(maxsplit=6)[4])
+                    if not 0 < number <= attempt:
+                        continue
+                    key = owner.request(int(found[1]), run, number, merge, found[3])
+                    _, data = owner.read_reply([item], key, merge)
+                    if not data or data["state"] != mac["conclusion"]:
+                        continue
+                    expected = ["package", "mutation"] + (["extended"] if "extended" in data["suites"] else [])
+                    owner.verify(data, expected)
+                    counts = {}
+                    for suite in ("package", "extended"):
+                        if suite in expected:
+                            rows = data["rows"][suite]
+                            if len(rows) != len(pr.suites(cfg, suite)[0]):
+                                raise ValueError("Wrong number of rows")
+                            counts[suite] = json.dumps(dict(rows=[pr.validate(row) for row in rows], artifact=0))
+                    outputs.update(counts, mac="true", mutation=data["suites"]["mutation"])
+                    return
+                except (KeyError, IndexError, TypeError, ValueError):
+                    continue
+
+
 def restore(cfg, outputs, run, attempt, merge, head):
     root = f"repos/{cfg['repository']}/actions"
     path = f"{root}/runs/{int(run)}"
     jobs = pr.api(f"{path}/jobs?filter=latest&per_page=100")["jobs"]
     artifacts = pr.api(f"{path}/artifacts?per_page=100")["artifacts"]
+    restore_mac(cfg, jobs, outputs, run, attempt, merge)
     for job in jobs:
         suite = job["name"].split(" / ")[-1]
         if suite not in ("package", "extended") or outputs.get(suite):
