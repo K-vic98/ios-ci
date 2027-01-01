@@ -53,6 +53,14 @@ class OwnerChecks(unittest.TestCase):
             owner.verify(report, jobs)
         owner.verify(dict(report, state="failure"), jobs)
 
+    @patch("owner.subprocess.check_output")
+    def test_wait_reads_one_commit_comment(self, read):
+        status = {"state": "success"}
+        read.return_value = json.dumps(dict(id=7, user=dict(id=owner.OWNER), commit_id="a"*40,
+                                            body=f"<!-- {self.key} {json.dumps(status)} -->"))
+        self.assertEqual(owner.poll(self.key, "a"*40, 7), (7, status))
+        self.assertEqual(read.call_args.args[0][-1], "repos/K-vic98/Platea/comments/7")
+
     @patch("owner.time.sleep")
     @patch("owner.subprocess.check_output", return_value="[]")
     def test_only_unclaimed_work_can_fall_back(self, read, sleep):

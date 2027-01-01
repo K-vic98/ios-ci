@@ -48,7 +48,8 @@ def read_reply(items, key, merge, comment=None):
 
 def poll(key, merge, comment=None):
     deadline = time.monotonic() + (90 * 60 if comment else 65)
-    url = f"repos/{REPO}/commits/{'comments/' + str(comment) if comment else merge + '/comments?per_page=100'}"
+    path = f"comments/{comment}" if comment else f"commits/{merge}/comments?per_page=100"
+    url = f"repos/{REPO}/{path}"
     while time.monotonic() < deadline:
         try:
             response = json.loads(subprocess.check_output(["gh", "api", url], text=True, timeout=15))
