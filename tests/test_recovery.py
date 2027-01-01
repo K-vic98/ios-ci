@@ -29,6 +29,31 @@ class RecoveryTests(unittest.TestCase):
         self.artifact = dict(name="extended-1", id=456, workflow_run={"id": 123, "head_sha": "head"},
                              expired=False, size_in_bytes=len(self.archive))
 
+    def test_recover_mac_for_cancelled_or_retried_minimum(self):
+        merge = "a"*40
+        checks = "b"*40
+        step = dict(name=f"Reserve Mac PR 8 {merge} {checks}", started_at="01", completed_at="05",
+                    conclusion="success")
+        jobs = [dict(name="verify / plan", steps=[step]), dict(name="verify / Mac mini", conclusion="success")]
+        payload = dict(state="success", suites={"package": "success", "mutation": "success"},
+                       rows={"package": [[3, 3, 0, 0, 1]] * 3})
+        key = recover.owner.request(8, 123, 2, merge, checks)
+        receipt = dict(id=555, user={"id": recover.owner.OWNER}, commit_id=merge, created_at="03",
+                       body=f"<!-- {key} {json.dumps(payload)} -->")
+        for override in ({"created_at":"00"}, {"user": {"id": 0}}, {"commit_id":"c"*40},
+                         {"body":receipt["body"].replace("123 2", "123 4")}, {"body": "bad"}):
+            with patch.object(pr, "api", return_value=[dict(receipt, **override)]):
+                outputs = {}
+                recover.restore_mac(self.cfg, jobs, outputs, 123, 3, merge)
+                self.assertEqual(outputs, {})
+        for attempt in (2, 3):
+            with patch.object(pr, "api", return_value=[receipt]):
+                outputs = {}
+                recover.restore_mac(self.cfg, jobs, outputs, 123, attempt, merge)
+                self.assertEqual(json.loads(outputs["package"])["rows"], payload["rows"]["package"])
+                self.assertEqual(outputs["mutation"], "success")
+                self.assertEqual(outputs["mac"], "true")
+
     def test_partial_matrix_and_earlier_attempt(self):
         with patch.object(pr, "api", side_effect=[self.jobs, {"artifacts": [self.artifact]}]), \
                 patch("subprocess.check_output", return_value=self.archive):
