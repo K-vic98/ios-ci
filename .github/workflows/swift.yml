@@ -25,7 +25,7 @@ on:
 permissions:
   contents: read
 env:
-  CHECKS_SHA: 10c4adbb136c70638b9a8ba5e68a18a285b670ac
+  CHECKS_SHA: e9a29c3327f67a4a98fb193b290fc318b7ca6841
 jobs:
   plan:
     runs-on: ubuntu-latest
