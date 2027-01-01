@@ -46,19 +46,33 @@ def read_reply(items, key, merge, comment=None):
     return None, None
 
 
+def comments(merge):
+    """Fetch every page, including the last reservation on a frequently retried commit."""
+    url = f"repos/{REPO}/commits/{merge}/comments?per_page=100"
+    pages = subprocess.check_output(["gh", "api", url, "--paginate", "--slurp"], text=True, timeout=30)
+    return (item for page in json.loads(pages) for item in page)
+
+
 def poll(key, merge, comment=None):
     deadline = time.monotonic() + (90 * 60 if comment else 65)
-    path = f"comments/{comment}" if comment else f"commits/{merge}/comments?per_page=100"
-    url = f"repos/{REPO}/{path}"
-    while time.monotonic() < deadline:
+    while True:
+        final = time.monotonic() >= deadline
         try:
-            response = json.loads(subprocess.check_output(["gh", "api", url], text=True, timeout=15))
-            ident, reply = read_reply([response] if comment else response, key, merge, comment)
+            if comment:
+                url = f"repos/{REPO}/comments/{comment}"
+                items = [json.loads(subprocess.check_output(["gh", "api", url], text=True, timeout=15))]
+            else:
+                items = comments(merge)
+            ident, reply = read_reply(items, key, merge, comment)
             if reply and (not comment or reply["state"] != "running"):
                 return ident, reply
         except subprocess.SubprocessError:
             print("Could not read the Mac result. Retrying.", flush=True)
-        time.sleep(10 if comment else 5)
+        if final:
+            break
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(10 if comment else 5, remaining))
     if comment:
         raise TimeoutError("The Mac claimed this run but did not finish. Check the Mac and re-run all jobs.")
     return None, None
@@ -66,7 +80,7 @@ def poll(key, merge, comment=None):
 
 def verify(reply, expected):
     require(reply["state"] in ("success", "failure"), "Unexpected build state")
-    require(list(reply["suites"]) == expected, "Wrong Mac suites")
+    require(isinstance(reply["suites"], dict) and reply["suites"].keys() == set(expected), "Wrong Mac suites")
     for value in reply["suites"].values():
         require(value in ("success", "failure"), "Invalid suite status")
     require((reply["state"] == "success") == all(x == "success" for x in reply["suites"].values()),
