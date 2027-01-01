@@ -65,7 +65,12 @@ def restore_mac(cfg, jobs, outputs, run, attempt, merge, pull):
             found = re.fullmatch(r"Reserve Mac PR ([1-9][0-9]*) ([a-f0-9]{40}) ([a-f0-9]{40})", step["name"])
             if not found or found[2] != merge or step["conclusion"] != "success":
                 continue
-            for item in owner.comments(merge):
+            try:
+                replies = owner.comments(merge)
+            except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+                print("Could not read Mac receipts. Keeping existing results.")
+                return
+            for item in replies:
                 if not step["started_at"] <= item["created_at"] <= step["completed_at"]:
                     continue
                 if (item.get("user") or {}).get("id") != owner.OWNER:

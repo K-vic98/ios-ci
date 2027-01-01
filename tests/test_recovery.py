@@ -1,6 +1,7 @@
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -85,6 +86,20 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(restore(suites, None), dict(mac="true", mutation="success"))
         self.pull["base"]["ref"] = "develop"
         self.assertEqual(restore(suites, dict(package=package, extended=extended)), {})
+
+    def test_mac_timeout_preserves_existing_counts_and_recovers_other_artifacts(self):
+        merge = "a"*40
+        step = dict(name=f"Reserve Mac PR 8 {merge} {'b'*40}", conclusion="success")
+        self.jobs["jobs"].extend([dict(name="verify / plan", steps=[step]),
+                                  dict(name="verify / Mac mini", conclusion="failure")])
+        outputs = {"package":"original package"}
+        with patch.object(pr, "api", side_effect=[self.jobs, {"artifacts":[self.artifact]}]), \
+                patch.object(recover.owner, "comments", side_effect=subprocess.TimeoutExpired("gh", 30)) as read, \
+                patch.object(recover, "read_counts", return_value="artifact counts"), \
+                patch("subprocess.check_output", return_value=self.archive):
+            result = recover.restore(self.cfg, outputs, 123, 2, merge, self.pull)
+        read.assert_called_once_with(merge)
+        self.assertEqual(result, {"package":"original package", "extended":"artifact counts"})
 
     def test_partial_matrix_and_earlier_attempt(self):
         with patch.object(pr, "api", side_effect=[self.jobs, {"artifacts": [self.artifact]}]), \
