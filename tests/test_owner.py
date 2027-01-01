@@ -53,6 +53,42 @@ class OwnerChecks(unittest.TestCase):
             owner.verify(report, jobs)
         owner.verify(dict(report, state="failure"), jobs)
 
+    def test_require_exact_suite_keys_in_any_order(self):
+        expected = ["package", "mutation"]
+        report = {"state": "success", "suites": {"mutation": "success", "package": "success"}}
+        owner.verify(report, expected)
+        for invalid in (expected, {"mutation": "success"}, dict(report["suites"], extra="success")):
+            with self.assertRaises(ValueError):
+                owner.verify(dict(report, suites=invalid), expected)
+
+    @patch("owner.subprocess.check_output")
+    def test_reservation_on_page_two(self, read):
+        reply = dict(state="running")
+        item = dict(id=101, user=dict(id=owner.OWNER), commit_id="a"*40,
+                    body=f"<!-- {self.key} {json.dumps(reply)} -->")
+        read.return_value = json.dumps([[{}]*100, [item]])
+        self.assertEqual(owner.poll(self.key, "a"*40), (101, reply))
+        self.assertEqual(read.call_args.args[0][-2:], ["--paginate", "--slurp"])
+
+    @patch("owner.subprocess.check_output")
+    def test_final_read_catches_last_interval_for_both_phases(self, read):
+        for comment, limit in ((None, 65), (101, 5400)):
+            clock = [0]
+            def result(*args, **kwargs):
+                state = "success" if clock[0] >= limit-2 else "running"
+                item = dict(id=101, user=dict(id=owner.OWNER), commit_id="a"*40,
+                            body=f"<!-- {self.key} {json.dumps(dict(state=state))} -->")
+                if comment:
+                    return json.dumps(item)
+                return json.dumps([[item]] if clock[0] >= limit-2 else [[]])
+            def sleep(seconds):
+                clock[0] += seconds
+                self.assertLessEqual(clock[0], limit)
+            read.side_effect = result
+            with patch("owner.time.monotonic", side_effect=lambda: clock[0]), patch("owner.time.sleep", sleep):
+                self.assertEqual(owner.poll(self.key, "a"*40, comment), (101, {"state":"success"}))
+            self.assertEqual(clock[0], limit)
+
     @patch("owner.subprocess.check_output")
     def test_wait_reads_one_commit_comment(self, read):
         status = {"state": "success"}
@@ -66,7 +102,7 @@ class OwnerChecks(unittest.TestCase):
     def test_only_unclaimed_work_can_fall_back(self, read, sleep):
         for comment in (None, 42):
             read.return_value = "{}" if comment else "[]"
-            with patch("owner.time.monotonic", side_effect=[0, 0, 6000]):
+            with patch("owner.time.monotonic", side_effect=[0, 0, 6000, 6000]):
                 if comment:
                     with self.assertRaises(TimeoutError):
                         owner.poll(self.key, "a"*40, comment)
