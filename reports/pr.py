@@ -74,6 +74,9 @@ def render(cfg, pr, run, outputs, result):
     lines = [MARKER, f"### Test report · `{pr['head']['sha'][:7]}`", "",
              "| Suite | Tests | Passed ✅ | Skipped | Failed | Time | Report |",
              "| :--- | ---: | ---: | ---: | ---: | ---: | :--- |"]
+    if outputs.get("mac") == "true":
+        mutation = {"success": "passed", "failure": "failed"}.get(outputs.get("mutation"), "incomplete")
+        lines[2:2] = ["", f"Mac mini · Mutation tests {mutation} · Xcode 16 on GitHub Actions"]
     jobs = plan(cfg, "pull_request", base=pr["base"]["ref"], head=pr["head"]["ref"])
     for item in jobs["include"]:
         job = item["suite"]

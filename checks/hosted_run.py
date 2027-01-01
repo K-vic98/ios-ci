@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "checks"))
 from profiles import load, overlay
 
 
-def plan(cfg, event, ref="", base="", head=""):
+def plan(cfg, event, ref="", base="", head="", claimed=False):
     release = ("release/", "hotfix/")
     extended = (
         event in ("schedule", "workflow_dispatch")
@@ -23,6 +23,8 @@ def plan(cfg, event, ref="", base="", head=""):
         if name == "mutation" or (name == "extended" and not extended):
             continue
         minimum = name == "minimum"
+        if claimed and not minimum:
+            continue
         # Every profile has a package suite. Mutation gets its own clean tree on that machine.
         mutation = name == "package" and "mutation" in cfg["suites"]
         timeout = 75 if name == "extended" else (90 if mutation else 45)
@@ -59,6 +61,6 @@ if __name__ == "__main__":
     project = load(os.environ["GITHUB_REPOSITORY"].split("/")[1])
     if sys.argv[1] == "plan":
         print(json.dumps(plan(project, os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"],
-                              os.getenv("GITHUB_BASE_REF", ""), os.getenv("GITHUB_HEAD_REF", ""))))
+                              os.getenv("GITHUB_BASE_REF", ""), os.getenv("GITHUB_HEAD_REF", ""), bool(os.getenv("MAC_CLAIM")))))
     else:
         run(project, sys.argv[1])

@@ -1,25 +1,37 @@
 name: Apple checks
 on:
   workflow_call:
+    inputs:
+      owner_mac:
+        description: Offer trusted Platea checks to the owner's Mac before using hosted capacity
+        type: boolean
+        default: false
     outputs:
       docs_only:
         description: Only documentation checks were selected
         value: ${{ jobs.plan.outputs.docs_only }}
       package:
         description: Package test counts and artifact ID
-        value: ${{ jobs.checks.outputs.package }}
+        value: ${{ jobs.mac.outputs.package || jobs.checks.outputs.package }}
       extended:
         description: Extended test counts and artifact ID
-        value: ${{ jobs.checks.outputs.extended }}
+        value: ${{ jobs.mac.outputs.extended || jobs.checks.outputs.extended }}
+      mac:
+        description: Whether the owner Mac accepted the request
+        value: ${{ jobs.plan.outputs.claim && 'true' || 'false' }}
+      mutation:
+        description: Mutation result on the owner Mac
+        value: ${{ jobs.mac.outputs.mutation }}
 permissions:
   contents: read
 env:
-  CHECKS_SHA: fcc78b7aeb64de46fe94e8c6417826a43496267a
+  CHECKS_SHA: e9a29c3327f67a4a98fb193b290fc318b7ca6841
 jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
+      claim: ${{ steps.reserve.outputs.claim }}
       docs_only: ${{ steps.docs.outputs.docs_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -38,10 +50,45 @@ jobs:
       - name: Check documentation and select the verification scope
         id: docs
         run: python3 automation/checks/documentation.py
+      - name: Reserve Mac PR ${{ github.event.number }} ${{ github.sha }} ${{ env.CHECKS_SHA }}
+        id: reserve
+        if: >-
+          ${{ inputs.owner_mac && steps.docs.outputs.docs_only == 'false' &&
+              github.event_name == 'pull_request' && github.repository == 'K-vic98/Platea' &&
+              github.actor_id == '58315363' && github.triggering_actor == 'K-vic98' &&
+              github.event.pull_request.user.id == 58315363 &&
+              github.event.pull_request.head.repo.id == 1506422177 &&
+              github.event.pull_request.base.repo.id == 1506422177 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 automation/checks/owner.py reserve
       - id: select
+        env:
+          MAC_CLAIM: ${{ steps.reserve.outputs.claim }}
         run: |
           matrix=$(python3 automation/checks/hosted_run.py plan)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+  mac:
+    name: Mac mini
+    needs: plan
+    if: needs.plan.outputs.claim != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    outputs:
+      package: ${{ steps.result.outputs.package }}
+      extended: ${{ steps.result.outputs.extended }}
+      mutation: ${{ steps.result.outputs.mutation }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: K-vic98/ios-ci
+          ref: ${{ env.CHECKS_SHA }}
+          persist-credentials: false
+      - id: result
+        env:
+          CLAIM: ${{ needs.plan.outputs.claim }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 checks/owner.py wait
   checks:
     needs: plan
     if: needs.plan.outputs.docs_only != 'true'
@@ -149,17 +196,25 @@ jobs:
           job_summary: false
   gate:
     name: gate
-    needs: [plan, checks]
+    needs: [plan, checks, mac]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Require every selected suite
         env:
           PLAN: ${{ needs.plan.result }}
+          CLAIM: ${{ needs.plan.outputs.claim }}
+          MAC: ${{ needs.mac.result }}
           CHECKS: ${{ needs.checks.result }}
           DOCS_ONLY: ${{ needs.plan.outputs.docs_only }}
         run: |
           test "$PLAN" = success
+          if [[ -n "$CLAIM" ]]; then
+            test "$DOCS_ONLY" = false
+            test "$MAC" = success
+          else
+            test "$MAC" = skipped
+          fi
           if [[ "$DOCS_ONLY" == true ]]; then
             test "$CHECKS" = skipped
           else
