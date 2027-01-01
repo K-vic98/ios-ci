@@ -62,3 +62,9 @@ A profile can opt in with `prose_files`, a list of exact Markdown paths. The Lin
 The plan checks whitespace and local file links against the Git tree. It never requests external links. A broken local path or an empty document fails the gate. Changes to fenced code or indented examples, file moves, unknown paths and uncertain comparisons keep the usual Apple jobs. Releases, hotfixes, pushes to main, scheduled runs and manual runs keep their existing suites.
 
 Keep `verify / gate` required. A skipped Apple matrix is accepted only when the documentation plan explicitly selected it and passed.
+
+## Optional owner Mac
+
+Platea opts in with the boolean workflow input `owner_mac`. Only an owner-triggered, owner-authored pull request from the original repository is eligible. A Linux step advertises the tested merge and the pinned checks revision for 65 seconds. A separately managed Mac can claim the run by posting a receipt to that merge commit. The public workflow never selects a self-hosted runner and holds no credentials for another repository.
+
+The plan keeps the original hosted matrix unless a receipt matches the owner account ID, merge, PR, workflow run, attempt and checks revision. A claim moves package, mutation and any planned extended checks together. Xcode 16 stays hosted. The gate requires both paths. A missing final result after a claim fails the gate. Use **Re-run all jobs** for a fresh reservation. Ordinary prose-only checks skip reservation and run on Linux.

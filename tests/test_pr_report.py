@@ -48,6 +48,12 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("Report unavailable", text)
         self.assertIn("Report unavailable", pr.render(self.cfg, self.pull, 123, {"docs_only": "false"}, "failure"))
 
+    def test_mac_summary_uses_only_known_statuses(self):
+        for value, expected in (("failure", "failed"), ("success", "passed"), ("@bad", "incomplete")):
+            text = pr.render(self.cfg, self.pull, "123", {"mac": "true", "mutation": value}, "failure")
+            self.assertIn("Mac mini · Mutation tests " + expected, text)
+            self.assertNotIn("@bad", text)
+
     def test_generic_swiftpm(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
